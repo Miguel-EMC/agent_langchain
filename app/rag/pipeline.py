@@ -47,7 +47,8 @@ def format_context(documents: list[Document]) -> str:
 
 
 def ask_question(vector_store: InMemoryVectorStore, question: str) -> RagAnswer:
-    retrieved_docs = vector_store.similarity_search(question, k=RETRIEVAL_K)
+    results = vector_store.similarity_search_with_score(question, k=RETRIEVAL_K)
+    retrieved_docs = [document for document, _ in results]
     context = format_context(retrieved_docs)
 
     chain = build_qa_prompt() | get_chat_model() | StrOutputParser()
@@ -57,8 +58,10 @@ def ask_question(vector_store: InMemoryVectorStore, question: str) -> RagAnswer:
         {
             "page": document.metadata.get("page", None),
             "preview": document.page_content[:180].replace("\n", " "),
+            "document": Path(document.metadata.get("source", PDF_PATH)).name,
+            "score": round(float(score), 4),
         }
-        for document in retrieved_docs
+        for document, score in results
     ]
 
     return RagAnswer(answer=answer, sources=sources)

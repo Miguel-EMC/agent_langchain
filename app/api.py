@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 from typing import List
 
-from fastapi import FastAPI, HTTPException
+from fastapi import APIRouter, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from app.core.config import PDF_PATH
@@ -23,6 +23,8 @@ class QuestionRequest(BaseModel):
 class SourceResponse(BaseModel):
     page: int | None
     preview: str
+    document: str
+    score: float
 
 class QueryResponse(BaseModel):
     answer: str
@@ -63,19 +65,22 @@ app = FastAPI(
 # Configuración de CORS
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:4200"],
+    # Cubre cualquier puerto de "ng serve" en local (4200, 35593, etc.)
+    allow_origin_regex=r"http://localhost:\d+",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-@app.get("/health")
+router = APIRouter(prefix="/api/v1")
+
+@router.get("/health")
 async def health_check():
     if state["vector_store"] is None:
         return {"status": "error", "message": "El modelo no ha terminado de cargar el PDF"}
     return {"status": "ok", "pdf": str(PDF_PATH)}
 
-@app.post("/chat", response_model=QueryResponse)
+@router.post("/chat", response_model=QueryResponse)
 async def chat(request: QuestionRequest):
     if state["vector_store"] is None:
         raise HTTPException(
@@ -89,12 +94,19 @@ async def chat(request: QuestionRequest):
         return {
             "answer": result.answer,
             "sources": [
-                {"page": s["page"] + 1 if isinstance(s["page"], int) else None, "preview": s["preview"]} 
+                {
+                    "page": s["page"] + 1 if isinstance(s["page"], int) else None,
+                    "preview": s["preview"],
+                    "document": s["document"],
+                    "score": s["score"],
+                }
                 for s in result.sources
             ]
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+app.include_router(router)
 
 if __name__ == "__main__":
     import uvicorn
